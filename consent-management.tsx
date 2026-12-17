@@ -512,14 +512,13 @@ const ConsentManagement = () => {
           <div className="space-y-4">
             <p className="text-sm text-gray-700">
               {importedCount !== null ? `서약서 ${importedCount}건은 정상적으로 불러왔지만, ` : ""}
-              아래 <span className="font-medium">{skippedRows.length}</span>개 행은 저장하지 않았습니다.
+              아래 <span className="font-medium">{skippedRows.length}</span>건은 불러오지 못했습니다.
             </p>
             <Alert>
               <AlertDescription>
                 <ul className="list-disc pl-4 space-y-1">
-                  <li>시트에 적힌 건물명이 &apos;설정 &gt; 건물&apos;에 등록된 건물명과 정확히 일치하지 않아서 저장하지 않았습니다.</li>
-                  <li>건물을 등록하거나 시트의 건물명을 고친 뒤에도, 이미 건너뛴 행은 다음 불러오기에서 자동으로 들어오지 않습니다.</li>
-                  <li>이 행들을 반영하려면 &apos;설정 &gt; 일반&apos;의 &apos;서약서 목록 초기화&apos;로 전체 서약서를 삭제한 뒤 다시 불러와야 합니다.</li>
+                  <li>시트에 적힌 건물명이 &apos;설정 &gt; 건물&apos;에 등록된 건물명과 정확히 일치하지 않아서 저장하지 못했습니다.</li>
+                  <li>설정에서 건물명을 확인 후 새로운 서약서를 제출해주세요.</li>
                 </ul>
               </AlertDescription>
             </Alert>
@@ -530,7 +529,7 @@ const ConsentManagement = () => {
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">행</th>
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">학번</th>
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">이름</th>
-                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">시트에 적힌 건물명</th>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">건물명</th>
                 </tr>
                 </thead>
                 <tbody>
