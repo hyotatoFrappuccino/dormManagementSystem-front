@@ -1,6 +1,7 @@
 import {type ClassValue, clsx} from "clsx"
 import {twMerge} from "tailwind-merge"
-import type {Building, Round} from "@/lib/interfaces"
+import type {Building, Payer, Round} from "@/lib/interfaces"
+import {PAYMENT_TYPE_LABELS} from "@/lib/payment-types"
 import {NotificationMessage} from "@/components/contexts/NotificationContext";
 import { format } from 'date-fns-tz';
 
@@ -90,8 +91,10 @@ export function getBuildingTypeText(type: string): string {
 }
 
 // 유형별 색깔 반환
-export function getApplicationTypeText(type: string | undefined): { text: string; color?: string } {
+// 약품 신청은 보관 유형과 관계없이 "약품"으로 표기한다.
+export function getApplicationTypeText(type: string | undefined, medicine = false): { text: string; color?: string } {
   if (!type) return {text: "-"}
+  if (medicine) return {text: "약품"}
 
   switch (type) {
     case "REFRIGERATOR":
@@ -176,13 +179,13 @@ export function convertToCSV(data: any[], type: string): string {
     headers = ["ID", "학번", "상태", "날짜", "금액", "유형"]
 
     // 데이터 행 생성
-    rows = data.map((item) => [
+    rows = data.map((item: Payer) => [
       item.id,
       item.name,
       item.status === "PAID" ? "납부" : "환불",
       item.date,
       item.amount,
-      item.type === "BANK_TRANSFER" ? "계좌이체" : "현장납부",
+      PAYMENT_TYPE_LABELS[item.type],
     ])
   } else if (type === "consents") {
     // 서약서 CSV 헤더

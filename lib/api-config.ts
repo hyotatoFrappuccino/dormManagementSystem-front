@@ -32,6 +32,9 @@ export const API_PATHS = {
   FRIDGE: "/api/v1/fridge",
   FRIDGE_BY_ID: (studentId: string) => `/api/v1/fridge/${studentId}`,
   FRIDGE_BY_NAME: (name: string) => `/api/v1/fridge/name/${name}`,
+  FRIDGE_WARNING_INCREASE: (memberId: number) => `/api/v1/fridge/${memberId}/warningCount/increase`,
+  FRIDGE_WARNING: (memberId: number, warningId: number) => `/api/v1/fridge/${memberId}/warnings/${warningId}`,
+  FRIDGE_LEGACY_WARNING: (memberId: number) => `/api/v1/fridge/${memberId}/warnings/legacy`,
 
   // 건물
   BUILDING: "/api/v1/buildings",
@@ -40,6 +43,7 @@ export const API_PATHS = {
   // 회차
   ROUNDS: "/api/v1/rounds",
   ROUNDS_BY_ID: (id: number | string) => `/api/v1/rounds/${id}`,
+  ROUND_DASHBOARD: (id: number | string) => `/api/v1/rounds/${id}/dashboard`,
   ROUNDS_FRIDGE_APPLICATIONS: (id: number | string) => `/api/v1/rounds/fridgeApplications/${id}`,
 
   // 관리자
