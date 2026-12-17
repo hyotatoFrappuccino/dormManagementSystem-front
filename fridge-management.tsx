@@ -20,25 +20,34 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/c
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover"
 import {Alert, AlertDescription} from "@/components/ui/alert"
 import {useIsMobile} from "@/hooks/use-mobile"
-import type {
-  Building,
-  Member,
-  Round,
-  FridgeApplication,
-  GroupedApplication,
-  FridgeApplicationResponse,
+import {
+  FRIDGE_WARNING_LIMIT,
+  type Building,
+  type Member,
+  type Round,
+  type FridgeApplication,
+  type GroupedApplication,
+  type FridgeApplicationResponse,
+  type FridgeWarningStatus,
 } from "@/lib/interfaces"
 import {getApplicationTypeText, handleError, handleSuccess} from "@/lib/utils"
 import {Switch} from "@/components/ui/switch"
-import {get, del, post} from "@/lib/api-client"
+import {get, del} from "@/lib/api-client"
 import {API_PATHS} from "@/lib/api-config"
 import FridgeRow from "@/components/fridge-row"
+import FridgeWarningDialog, {type WarningAction} from "@/components/fridge-warning-dialog"
 import {useDebounce} from "use-debounce"
+
+// 마지막 신청이 삭제된 뒤에도 남은 경고를 조회하고 해제할 수 있어야 한다.
+const hasApplication = (group: GroupedApplication) => Object.keys(group.applications).length > 0
+const hasApplicationOrWarning = (group: GroupedApplication) =>
+  group.member.warningCount > 0 || hasApplication(group)
 
 export default function FridgeManagement() {
   // 상태 관리
   const [groupedApplications, setGroupedApplications] = useState<GroupedApplication[]>([])
-  const [filteredApplications, setFilteredApplications] = useState<GroupedApplication[]>([])
+  // 다이얼로그는 회원 ID만 기억하고, 표시할 회원 정보는 목록에서 찾아 경고 변경이 바로 반영되게 한다.
+  const [warningDialog, setWarningDialog] = useState<{memberId: number; action: WarningAction} | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -64,7 +73,7 @@ export default function FridgeManagement() {
   const tableContainerRef = useRef<HTMLDivElement>(null)
 
   // 데이터 로드
-  const fetchApplications = useCallback(async (isRefresh = false) => {
+  const fetchApplications = useCallback(async (isRefresh = false, notify = isRefresh) => {
     if (isRefresh) {
       setIsRefreshing(true)
     } else {
@@ -107,7 +116,7 @@ export default function FridgeManagement() {
       processApplications(data, filteredRounds, mockBuildings)
 
       // 새로고침이 완료되면 성공 메시지 표시
-      if (isRefresh) {
+      if (notify) {
         handleSuccess("새로고침되었습니다.")
       }
     } catch (err) {
@@ -119,74 +128,23 @@ export default function FridgeManagement() {
     }
   }, [])
 
-  // 경고 추가/감소
-  const handleWarningCountChange = useCallback(
-    async (memberId: number | undefined, action: "increase" | "decrease") => {
-      if (memberId === undefined) {
-        console.error("멤버 ID가 없습니다.")
-        return
-      }
+  const openWarningDialog = useCallback((member: Member, action: WarningAction) => {
+    setWarningDialog({memberId: member.id, action})
+  }, [])
 
-      try {
-        await post(`${API_PATHS.FRIDGE}/${memberId}/warningCount/${action}`, null)
+  const updateWarnings = useCallback((member: Member, status: FridgeWarningStatus) => {
+    setGroupedApplications((groups) =>
+      groups.map((group) => group.member.id === member.id
+        ? {...group, member: {...group.member, ...status}}
+        : group
+      ).filter(hasApplicationOrWarning)
+    )
+  }, [])
 
-        // 성공 - 서버에서 데이터를 다시 불러오는 대신 로컬 상태 업데이트
-        setGroupedApplications((prevApplications) => {
-          return prevApplications.map((group) => {
-            if (group.member.id === memberId) {
-              // 경고 횟수 업데이트
-              const newWarningCount =
-                action === "increase"
-                  ? Math.min((group.member.warningCount || 0) + 1, 3) // 최대 3회
-                  : Math.max((group.member.warningCount || 0) - 1, 0) // 최소 0회
-
-              // 멤버 정보 업데이트
-              const updatedMember = {
-                ...group.member,
-                warningCount: newWarningCount,
-              }
-
-              return {
-                ...group,
-                member: updatedMember,
-              }
-            }
-            return group
-          })
-        })
-
-        // 필터링된 애플리케이션도 동일하게 업데이트
-        setFilteredApplications((prevFiltered) => {
-          return prevFiltered.map((group) => {
-            if (group.member.id === memberId) {
-              // 경고 횟수 업데이트
-              const newWarningCount =
-                action === "increase"
-                  ? Math.min((group.member.warningCount || 0) + 1, 3) // 최대 3회
-                  : Math.max((group.member.warningCount || 0) - 1, 0) // 최소 0회
-
-              // 멤버 정보 업데이트
-              const updatedMember = {
-                ...group.member,
-                warningCount: newWarningCount,
-              }
-
-              return {
-                ...group,
-                member: updatedMember,
-              }
-            }
-            return group
-          })
-        })
-
-        handleSuccess(`경고 ${action === "increase" ? "추가" : "감소"}가 성공적으로 반영되었습니다.`)
-      } catch (err) {
-        handleError(error, `경고 ${action === "increase" ? "추가" : "감소"}`)
-      }
-    },
-    [],
-  )
+  // 목록에서 사라진 회원(마지막 신청과 경고가 모두 삭제됨)이면 다이얼로그를 표시하지 않는다.
+  const warningDialogMember = warningDialog
+    ? groupedApplications.find((group) => group.member.id === warningDialog.memberId)?.member
+    : undefined
 
   // 신청 데이터 처리 및 그룹화
   const processApplications = useCallback(
@@ -212,6 +170,8 @@ export default function FridgeManagement() {
           buildingName: item.buildingName,
           roomNumber: item.roomNumber,
           warningCount: item.warningCount,
+          warnings: item.warnings ?? [],
+          legacyWarningCount: item.legacyWarningCount ?? Math.max(item.warningCount - (item.warnings?.length ?? 0), 0),
         }
 
         // 그룹화된 데이터 초기화
@@ -237,8 +197,7 @@ export default function FridgeManagement() {
       // 객체를 배열로 변환
       const result = Object.values(groupedByMember)
 
-      // 신청 내역이 있는 멤버만 필터링
-      const filteredResult = result.filter((item) => Object.keys(item.applications).length > 0)
+      const filteredResult = result.filter(hasApplicationOrWarning)
 
       // 건물 ID 오름차순 -> 호실 오름차순으로 정렬
       const sortedResult = filteredResult.sort((a, b) => {
@@ -294,14 +253,9 @@ export default function FridgeManagement() {
   )
 
   // 메모이제이션된 필터링 결과
-  const memoizedFilteredApplications = useMemo(() => {
+  const filteredApplications = useMemo(() => {
     return computeFilteredApplications(groupedApplications, debouncedSearchTerm, buildingFilter, buildings)
   }, [groupedApplications, debouncedSearchTerm, buildingFilter, buildings, computeFilteredApplications])
-
-  // 필터링된 결과 업데이트
-  useEffect(() => {
-    setFilteredApplications(memoizedFilteredApplications)
-  }, [memoizedFilteredApplications])
 
   // 컴포넌트 마운트 시 데이터 로드
   useEffect(() => {
@@ -377,11 +331,12 @@ export default function FridgeManagement() {
           const memberIndex = updatedGrouped.findIndex((g) => g.member.id === memberId)
 
           if (memberIndex !== -1) {
-            const memberData = {...updatedGrouped[memberIndex]}
-            delete memberData.applications[application.roundId]
-            updatedGrouped[memberIndex] = memberData
+            const group = updatedGrouped[memberIndex]
+            const applications = {...group.applications}
+            delete applications[application.roundId]
+            updatedGrouped[memberIndex] = {...group, applications}
           }
-          return updatedGrouped
+          return updatedGrouped.filter(hasApplicationOrWarning)
         })
 
         handleSuccess("성공적으로 삭제되었습니다.")
@@ -451,12 +406,12 @@ export default function FridgeManagement() {
 
   // 경고 수준에 따른 배경색 클래스 결정
   const getWarningBgClass = useCallback((warningCount: number) => {
-    switch (warningCount) {
+    switch (Math.min(warningCount, FRIDGE_WARNING_LIMIT)) {
       case 1:
         return "!bg-yellow-100"
       case 2:
         return "!bg-[rgb(255,204,128)]"
-      case 3:
+      case FRIDGE_WARNING_LIMIT:
         return "!bg-[rgb(255,138,128)]"
       default:
         return ""
@@ -619,7 +574,6 @@ export default function FridgeManagement() {
                             </span>
                         </th>
                       ))}
-                    {/* 삭제 버튼 헤더 - 공백 */}
                     <th
                       className="h-10 px-2 text-center align-middle font-medium text-muted-foreground text-xs md:text-sm whitespace-nowrap">
                       {/* 삭제 버튼 헤더 */}
@@ -636,7 +590,7 @@ export default function FridgeManagement() {
                       getWarningBgClass={getWarningBgClass}
                       getDisplayRounds={getDisplayRounds}
                       onOpenDeleteDialog={handleOpenDeleteDialog}
-                      onWarningCountChange={handleWarningCountChange}
+                      onOpenWarningDialog={openWarningDialog}
                     />
                   ))}
                   </tbody>
@@ -649,16 +603,29 @@ export default function FridgeManagement() {
             {isFilterActive() || debouncedSearchTerm ? (
               <>
                 <span className="font-medium text-gray-700">
-                  {filteredApplications.length}({groupedApplications.length})
+                  {filteredApplications.filter(hasApplication).length}({groupedApplications.filter(hasApplication).length})
                 </span>
               </>
             ) : (
-              <span className="font-medium text-gray-700">{filteredApplications.length}</span>
+              <span className="font-medium text-gray-700">{filteredApplications.filter(hasApplication).length}</span>
             )}
             명의 신청자가 있습니다.
           </div>
         </CardContent>
       </Card>
+
+      {warningDialogMember && warningDialog && (
+        <FridgeWarningDialog
+          member={warningDialogMember}
+          action={warningDialog.action}
+          onClose={() => setWarningDialog(null)}
+          onSaved={(status) => {
+            updateWarnings(warningDialogMember, status)
+            setWarningDialog(null)
+          }}
+          onReload={() => fetchApplications(true, false)}
+        />
+      )}
 
       {/* 삭제 확인 다이얼로그 */}
       <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
@@ -687,14 +654,15 @@ export default function FridgeManagement() {
                           // 회차 정보 찾기
                           const round = rounds.find((r) => r.id === app.roundId)
                           if (!round) return null
+                          const label = getApplicationTypeText(app.type, app.medicine)
 
                           return (
                             <div key={app.id} className="flex items-center justify-between p-2 border rounded-md">
                               <div className="flex items-center">
                                 <span className="font-medium">{round.name}</span>
                                 <span className="mx-2">-</span>
-                                <span style={{color: getApplicationTypeText(app.type).color}}>
-                                  {getApplicationTypeText(app.type).text}
+                                <span style={{color: label.color}}>
+                                  {label.text}
                                 </span>
                               </div>
                               <Button

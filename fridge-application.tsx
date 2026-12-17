@@ -9,8 +9,10 @@ import {Card, CardContent, CardFooter} from "@/components/ui/card"
 import {Alert, AlertDescription} from "@/components/ui/alert"
 import {AlertCircle, CheckCircle, Loader2} from "lucide-react"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
+import {Checkbox} from "@/components/ui/checkbox"
+import FridgeWarningTable from "@/components/fridge-warning-table"
 import {API_PATHS} from "@/lib/api-config"
-import type {Building, DashboardData, FridgeApplication, Round, StudentInfo} from "@/lib/interfaces"
+import {FRIDGE_WARNING_LIMIT, type Building, type DashboardData, type FridgeApplication, type Round, type StudentInfo} from "@/lib/interfaces"
 import {
   getAgreementStatusColor,
   getAgreementStatusText,
@@ -35,6 +37,13 @@ export default function RefrigeratorApplication() {
   const [lastSearchedId, setLastSearchedId] = useState("") // 마지막으로 검색한 학번 저장
   const [displayedStudentId, setDisplayedStudentId] = useState("")
   const [userData, setUserData] = useState<StudentInfo | null>(null)
+  const warningLimitReached = (userData?.warningCount ?? 0) >= FRIDGE_WARNING_LIMIT
+  // 일반 납부자이거나 약품 대상자이면 신청할 수 있다.
+  const canApply = !!userData && (userData.isPaid === "PAID" || userData.medicineEligible)
+  // 일반 납부 없이 약품 대상자로만 등록된 학생은 약품 보관으로만 신청할 수 있다.
+  const isMedicineOnly = !!userData && userData.isPaid !== "PAID" && userData.medicineEligible
+  const [medicine, setMedicine] = useState(false)
+  const isPaymentExempt = !!userData && userData.isPaid === "NONE" && userData.medicineEligible
   const [applicationType, setApplicationType] = useState<string | null>(null)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -267,6 +276,7 @@ export default function RefrigeratorApplication() {
   const getAppliedType = (roundId: number) => {
     const application = applications.find((app) => app.round?.id === roundId)
     if (!application) return null
+    if (application.medicine) return "약품"
 
     switch (application.type) {
       case "REFRIGERATOR":
@@ -302,6 +312,20 @@ export default function RefrigeratorApplication() {
       }
     }
   }, [selectedRound, applications])
+
+  // 약품 보관 체크 상태: 약품만 이용 가능하면 고정하고, 아니면 선택한 회차의 기존 신청 값을 따른다.
+  useEffect(() => {
+    if (!userData?.medicineEligible) {
+      setMedicine(false)
+      return
+    }
+    if (userData.isPaid !== "PAID") {
+      setMedicine(true)
+      return
+    }
+    const application = selectedRound ? applications.find((app) => app.round?.id === selectedRound.id) : undefined
+    setMedicine(application?.medicine ?? false)
+  }, [userData, selectedRound, applications])
 
   // 신청 정보 회차 정보 매핑 - 이제 API에서 이미 round 객체를 제공하므로 단순화
   const mapApplicationsWithRounds = (apps: FridgeApplication[]): FridgeApplication[] => {
@@ -342,9 +366,13 @@ export default function RefrigeratorApplication() {
           const defaultInfo: StudentInfo = {
             name: trimmedStudentId,
             isPaid: "NONE",
+            medicineEligible: false,
             isAgreed: false,
             building: "-",
             roomNumber: "-",
+            warningCount: 0,
+            legacyWarningCount: 0,
+            warnings: [],
           }
 
           setUserData(defaultInfo)
@@ -427,9 +455,13 @@ export default function RefrigeratorApplication() {
           const studentInfo: StudentInfo = {
             name: response.defaultInfo.name || "이름 없음",
             isPaid: response.defaultInfo.isPaid || "NONE", // 변경된 값 형식 처리
+            medicineEligible: response.defaultInfo.medicineEligible ?? false,
             isAgreed: response.defaultInfo.isAgreed,
             building: response.defaultInfo.building || "건물 정보 없음",
             roomNumber: response.defaultInfo.roomNumber || "호실 정보 없음",
+            warningCount: response.defaultInfo.warningCount ?? 0,
+            legacyWarningCount: response.defaultInfo.legacyWarningCount ?? 0,
+            warnings: response.defaultInfo.warnings ?? [],
           }
 
           setUserData(studentInfo)
@@ -524,13 +556,16 @@ export default function RefrigeratorApplication() {
 
   // handleSubmit 함수 수정 - 마감 체크 로직 개선
   const handleSubmit = async (forceSubmit = false) => {
+    // 마감 인원 초과 신청도 경고 제한을 우회할 수 없다.
+    if (warningLimitReached) return
+
     if (!userData) {
       setError("납부자 정보를 먼저 조회해주세요.")
       return
     }
 
-    // 납부 상태 확인 로직 변경
-    if (userData.isPaid !== "PAID") {
+    // 일반 납부자 또는 약품 대상자만 신청할 수 있다.
+    if (!canApply) {
       setError("납부 상태가 확인되지 않았습니다. 납부 후 신청해주세요.")
       return
     }
@@ -574,16 +609,19 @@ export default function RefrigeratorApplication() {
         }
       }
 
+      // 약품 대상자가 아니면 약품 보관을 신청하지 않는다.
+      const requestMedicine = isMedicineOnly || (userData.medicineEligible && medicine)
       const response = await post<any>(API_PATHS.FRIDGE, {
         roundId: selectedRound.id,
         studentId: displayedStudentId,
         type: fridgeType,
+        medicine: requestMedicine,
       })
 
       if (response) {
         // 성공적인 제출 처리
         setIsSubmitted(true)
-        setSubmittedType(applicationType)
+        setSubmittedType(requestMedicine ? "약품" : applicationType)
         setSubmittedRound(selectedRound) // 성공 메시지에 표시할 회차 정보 저장
         setError(null)
 
@@ -596,12 +634,16 @@ export default function RefrigeratorApplication() {
 
           if (dataResponse && dataResponse.defaultInfo) {
             // 학생 정보 업데이트
-            const studentInfo = {
+            const studentInfo: StudentInfo = {
               name: dataResponse.defaultInfo.name,
               isPaid: dataResponse.defaultInfo.isPaid,
+              medicineEligible: dataResponse.defaultInfo.medicineEligible ?? false,
               isAgreed: dataResponse.defaultInfo.isAgreed,
               building: dataResponse.defaultInfo.building,
               roomNumber: dataResponse.defaultInfo.roomNumber,
+              warningCount: dataResponse.defaultInfo.warningCount ?? 0,
+              legacyWarningCount: dataResponse.defaultInfo.legacyWarningCount ?? 0,
+              warnings: dataResponse.defaultInfo.warnings ?? [],
             }
             setUserData(studentInfo)
 
@@ -630,7 +672,16 @@ export default function RefrigeratorApplication() {
       }
     } catch (error) {
       console.error("Error submitting application:", error)
-      setError("서버 연결 중 오류가 발생했습니다.")
+      if (error instanceof Error && error.message.includes("경고가 3회 이상 누적")) {
+        // 조회 후 다른 관리자가 경고를 추가했다면 최신 횟수를 표시한다.
+        setIsSubmitted(false)
+        await fetchStudentDetail(displayedStudentId)
+      } else if (error instanceof Error && !(error instanceof TypeError)) {
+        // 신청 요건 오류처럼 서버가 보낸 메시지를 그대로 보여 준다.
+        setError(error.message)
+      } else {
+        setError("서버 연결 중 오류가 발생했습니다.")
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -638,7 +689,7 @@ export default function RefrigeratorApplication() {
 
   // 버튼 비활성화 조건 수정
   const isButtonDisabled =
-    !userData || userData.isPaid !== "PAID" || !userData.isAgreed || !applicationType || isSubmitting
+    !userData || warningLimitReached || !canApply || !userData.isAgreed || !applicationType || isSubmitting
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -785,8 +836,16 @@ export default function RefrigeratorApplication() {
                 </div>
                 <div>
                   <Label className="text-sm text-gray-500">납부 상태</Label>
-                  <p className={`font-medium ${getPaymentStatusColor(userData.isPaid)}`}>
-                    {getPaymentStatusText(userData.isPaid)}
+                  {/* 납부하지 않은 약품 대상자는 미납이 아니라 납부 미대상으로 표시한다. */}
+                  <p
+                    className={`font-medium ${
+                      isPaymentExempt ? "text-gray-600" : getPaymentStatusColor(userData.isPaid)
+                    }`}
+                  >
+                    {isPaymentExempt ? "미대상" : getPaymentStatusText(userData.isPaid)}
+                    {userData.medicineEligible && (
+                      <span className="ml-1 text-sm font-normal text-purple-700">(약품 대상자)</span>
+                    )}
                   </p>
                 </div>
                 <div>
@@ -864,8 +923,9 @@ export default function RefrigeratorApplication() {
                     {(() => {
                       const prevRound = getPreviousAppliedRound()
                       if (prevRound) {
-                        const prevType =
-                          prevRound.type === "REFRIGERATOR" ? "냉장" : prevRound.type === "FREEZER" ? "냉동" : "통합"
+                        const prevType = prevRound.medicine
+                          ? "약품"
+                          : prevRound.type === "REFRIGERATOR" ? "냉장" : prevRound.type === "FREEZER" ? "냉동" : "통합"
                         return (
                           <div className="text-sm text-gray-600 whitespace-nowrap ml-2">
                             [이전 회차: <span className="font-medium text-blue-600">{prevType}</span>]
@@ -983,10 +1043,57 @@ export default function RefrigeratorApplication() {
                     </div>
                   </div>
                 </div>
+
+                {/* 약품 대상자에게만 약품 보관 신청을 보여 준다. */}
+                {userData.medicineEligible && (
+                  <div className="space-y-2 rounded-md border p-3">
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="medicine"
+                        checked={isMedicineOnly || medicine}
+                        disabled={isMedicineOnly}
+                        onCheckedChange={(checked) => setMedicine(checked === true)}
+                      />
+                      <Label htmlFor="medicine" className="cursor-pointer">
+                        약품 보관 신청
+                      </Label>
+                    </div>
+                    <p className="text-sm text-gray-600">
+                      {isMedicineOnly
+                        ? "약품 대상자는 약품 보관으로 신청되며, 잔여석에서 차감되지 않습니다."
+                        : "납부를 완료했으므로 일반 신청으로도 약품을 함께 보관할 수 있습니다. 약품 보관으로 신청하려면 선택해주세요."}
+                    </p>
+                  </div>
+                )}
               </div>
             </CardContent>
             <CardFooter className="flex flex-col gap-2">
-              <Button onClick={() => handleSubmit()} className="w-full" disabled={isButtonDisabled || !selectedRound}>
+              {warningLimitReached && (
+                <Alert id="warning-limit" variant="destructive" className="bg-red-50">
+                  {/* Alert 기본 아이콘 배치는 한 줄 설명에서 위로 치우치므로 flex로 세로 중앙을 맞춘다. */}
+                  <AlertDescription className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0"/>
+                    <span>경고가 {userData.warningCount}회 누적되어 냉장고 신청이 제한됩니다.</span>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {warningLimitReached && (
+                // 제한 사유를 바로 확인할 수 있도록 경고 내역을 읽기 전용으로 보여 준다.
+                <div className="w-full space-y-2">
+                  <p className="text-sm font-medium">경고 내역</p>
+                  <FridgeWarningTable
+                    warningCount={userData.warningCount}
+                    legacyWarningCount={userData.legacyWarningCount}
+                    warnings={userData.warnings}
+                  />
+                </div>
+              )}
+              <Button
+                onClick={() => handleSubmit()}
+                className="w-full"
+                disabled={isButtonDisabled || !selectedRound}
+                aria-describedby={warningLimitReached ? "warning-limit" : undefined}
+              >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin"/>
@@ -998,14 +1105,14 @@ export default function RefrigeratorApplication() {
                   "반영하기"
                 )}
               </Button>
-              {(isButtonDisabled || !selectedRound) && userData && (
+              {(isButtonDisabled || !selectedRound) && userData && !warningLimitReached && (
                 <div className="w-full text-sm text-red-500 text-center">
-                  {userData.isPaid !== "PAID" && "납부 상태가 확인되지 않았습니다. 납부 후 신청해주세요."}
-                  {userData.isPaid === "PAID" &&
+                  {!canApply && "납부 상태가 확인되지 않았습니다. 납부 후 신청해주세요."}
+                  {canApply &&
                     !userData.isAgreed &&
                     "서약서 상태가 확인되지 않았습니다. 서약서 제출 및 동의 후 신청해주세요."}
-                  {userData.isPaid === "PAID" && userData.isAgreed && !applicationType && "냉장고 유형을 선택해주세요."}
-                  {userData.isPaid === "PAID" &&
+                  {canApply && userData.isAgreed && !applicationType && "냉장고 유형을 선택해주세요."}
+                  {canApply &&
                     userData.isAgreed &&
                     applicationType &&
                     !selectedRound &&
@@ -1030,6 +1137,7 @@ export default function RefrigeratorApplication() {
               취소
             </Button>
             <Button
+              disabled={warningLimitReached}
               onClick={() => {
                 setShowClosedDialog(false)
                 handleSubmit(true) // 강제 제출
