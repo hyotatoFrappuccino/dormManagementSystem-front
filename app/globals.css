@@ -113,6 +113,21 @@ button,
   animation: slideFromRight 0.8s ease-out forwards;
 }
 
+/* 새로 추가된 표 행 강조: 행 배경만 바꾸므로 표 너비에 영향을 주지 않는다. */
+@keyframes newRowHighlight {
+  0%,
+  60% {
+    background-color: rgba(34, 197, 94, 0.2);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.new-row-highlight {
+  animation: newRowHighlight 3s ease-out;
+}
+
 /* 프로그레스 바 애니메이션 */
 @keyframes shrinkLeftSuccess {
   0% {

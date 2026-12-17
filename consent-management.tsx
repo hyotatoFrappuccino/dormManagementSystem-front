@@ -33,7 +33,15 @@ const ConsentManagement = () => {
   const [isSkippedDialogOpen, setIsSkippedDialogOpen] = useState(false)
 
   // 업데이트 애니메이션 관련 상태
-  const [recentlyUpdated] = useState<string[]>([])
+  const [recentlyUpdated, setRecentlyUpdated] = useState<string[]>([])
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // 언마운트 시 강조 해제 타이머 정리
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
 
   // 필터 상태
   const [searchTerm, setSearchTerm] = useState("")
@@ -202,6 +210,9 @@ const ConsentManagement = () => {
   const refreshData = useCallback(async () => {
     setIsRefreshing(true)
 
+    // 불러오기 전 ID와 비교해서 새로 들어온 서약서를 찾는다.
+    const previousIds = new Set(consents.map((c) => c.id))
+
     handleInfo("구글 시트에서 데이터를 불러오는 중... 수 초 정도가 소요됩니다.")
 
     try {
@@ -224,6 +235,14 @@ const ConsentManagement = () => {
         const refreshedConsents = await fetchConsents()
         if (refreshedConsents) {
           setFilteredConsents(refreshedConsents)
+
+          // 새로 들어온 서약서 행을 잠시 강조한다.
+          const newIds = refreshedConsents.filter((c) => !previousIds.has(c.id)).map((c) => String(c.id))
+          if (newIds.length > 0) {
+            if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+            setRecentlyUpdated(newIds)
+            highlightTimerRef.current = setTimeout(() => setRecentlyUpdated([]), 3000)
+          }
         }
 
         if (skipped.length > 0) {
@@ -239,7 +258,7 @@ const ConsentManagement = () => {
     } finally {
       setIsRefreshing(false)
     }
-  }, [fetchConsents])
+  }, [consents, fetchConsents])
 
   // 모바일 화면 감지
   const [isMobile, setIsMobile] = useState(false)
