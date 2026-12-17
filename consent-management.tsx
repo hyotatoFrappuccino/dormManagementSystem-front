@@ -6,15 +6,15 @@ import {Input} from "@/components/ui/input"
 import {Label} from "@/components/ui/label"
 import {Card, CardContent} from "@/components/ui/card"
 import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter} from "@/components/ui/dialog"
-import {Search, Filter, AlertCircle, Download} from "lucide-react"
+import {Search, Filter, AlertCircle, AlertTriangle, Download} from "lucide-react"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover"
 import {API_PATHS} from "@/lib/api-config"
 import {Alert, AlertDescription} from "@/components/ui/alert"
-import type {Building, Consent} from "@/lib/interfaces"
+import type {Building, Consent, SkippedSurveyRow, SurveyImportResult} from "@/lib/interfaces"
 import {get, del, post} from "@/lib/api-client"
 import ConsentRow from "@/components/consent-row"
-import {handleError, handleInfo, handleSuccess} from "@/lib/utils";
+import {handleError, handleInfo, handleSuccess, hideNotification} from "@/lib/utils";
 
 const ConsentManagement = () => {
   // 건물 목록 상태
@@ -27,8 +27,21 @@ const ConsentManagement = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [isFilterOpen, setIsFilterOpen] = useState(false)
 
+  // 불러오기에서 건너뛴 행 다이얼로그 상태
+  const [skippedRows, setSkippedRows] = useState<SkippedSurveyRow[]>([])
+  const [importedCount, setImportedCount] = useState<number | null>(null)
+  const [isSkippedDialogOpen, setIsSkippedDialogOpen] = useState(false)
+
   // 업데이트 애니메이션 관련 상태
-  const [recentlyUpdated] = useState<string[]>([])
+  const [recentlyUpdated, setRecentlyUpdated] = useState<string[]>([])
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // 언마운트 시 강조 해제 타이머 정리
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
 
   // 필터 상태
   const [searchTerm, setSearchTerm] = useState("")
@@ -197,27 +210,55 @@ const ConsentManagement = () => {
   const refreshData = useCallback(async () => {
     setIsRefreshing(true)
 
+    // 불러오기 전 ID와 비교해서 새로 들어온 서약서를 찾는다.
+    const previousIds = new Set(consents.map((c) => c.id))
+
     handleInfo("구글 시트에서 데이터를 불러오는 중... 수 초 정도가 소요됩니다.")
 
     try {
       // 먼저 POST 요청을 보냄
-      const postResponse = await post(API_PATHS.SURVEY)
+      const importResult = await post<SurveyImportResult>(API_PATHS.SURVEY)
 
       // POST 요청이 성공하면 GET 요청으로 데이터를 가져옴
-      if (postResponse) {
+      if (importResult) {
+        // 구버전 백엔드("성공" 문자열)와 목 데이터 모드는 이 형식으로 응답하지 않으므로 필드를 하나씩 확인한다.
+        const skipped = Array.isArray(importResult.skippedRows) ? importResult.skippedRows : []
+        const savedCount = typeof importResult.savedCount === "number" ? importResult.savedCount : null
+
+        // 건너뛴 행이 있으면 성공 알림을 띄우지 않으므로 "불러오는 중" 안내를 직접 닫는다.
+        // 목록 재조회가 실패해서 뜨는 오류 알림은 닫지 않도록 재조회 전에 닫는다.
+        if (skipped.length > 0) {
+          hideNotification()
+        }
+
+        // 건너뛴 행이 있어도 저장된 행은 반영되었으므로 목록은 다시 조회한다.
         const refreshedConsents = await fetchConsents()
         if (refreshedConsents) {
           setFilteredConsents(refreshedConsents)
+
+          // 새로 들어온 서약서 행을 잠시 강조한다.
+          const newIds = refreshedConsents.filter((c) => !previousIds.has(c.id)).map((c) => String(c.id))
+          if (newIds.length > 0) {
+            if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+            setRecentlyUpdated(newIds)
+            highlightTimerRef.current = setTimeout(() => setRecentlyUpdated([]), 3000)
+          }
         }
 
-        handleSuccess("성공적으로 불러와졌습니다.")
+        if (skipped.length > 0) {
+          setSkippedRows(skipped)
+          setImportedCount(savedCount)
+          setIsSkippedDialogOpen(true)
+        } else {
+          handleSuccess(savedCount !== null ? `서약서 ${savedCount}건을 불러왔습니다.` : "성공적으로 불러와졌습니다.")
+        }
       }
     } catch (error) {
       handleError(error, "구글 시트 서약서 불러오기")
     } finally {
       setIsRefreshing(false)
     }
-  }, [fetchConsents])
+  }, [consents, fetchConsents])
 
   // 모바일 화면 감지
   const [isMobile, setIsMobile] = useState(false)
@@ -480,6 +521,57 @@ const ConsentManagement = () => {
             <Button variant="destructive" onClick={confirmDelete}>
               삭제
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 불러오기에서 건너뛴 행 안내 다이얼로그 */}
+      <Dialog open={isSkippedDialogOpen} onOpenChange={setIsSkippedDialogOpen}>
+        <DialogContent className="sm:max-w-lg top-[50%] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-amber-600 flex items-center">
+              <AlertTriangle className="h-5 w-5 mr-2"/>
+              일부 서약서를 불러오지 못했습니다
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700">
+              {importedCount !== null ? `서약서 ${importedCount}건은 정상적으로 불러왔지만, ` : ""}
+              아래 <span className="font-medium">{skippedRows.length}</span>건은 불러오지 못했습니다.
+            </p>
+            <Alert>
+              <AlertDescription>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>시트에 적힌 건물명이 &apos;설정 &gt; 건물&apos;에 등록된 건물명과 정확히 일치하지 않아서 저장하지 못했습니다.</li>
+                  <li>설정에서 건물명을 확인 후 새로운 서약서를 제출해주세요.</li>
+                </ul>
+              </AlertDescription>
+            </Alert>
+            <div className="max-h-[40vh] overflow-auto rounded-lg border">
+              <table className="w-full border-collapse text-sm">
+                <thead className="bg-gray-50 sticky top-0">
+                <tr>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">행</th>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">학번</th>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">이름</th>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">건물명</th>
+                </tr>
+                </thead>
+                <tbody>
+                {skippedRows.map((row) => (
+                  <tr key={row.rowNumber} className="border-t">
+                    <td className="px-2 py-2 text-center">{row.rowNumber}</td>
+                    <td className="px-2 py-2 text-center">{row.studentId}</td>
+                    <td className="px-2 py-2 text-center">{row.name}</td>
+                    <td className="px-2 py-2 text-center text-red-600 break-all">{row.buildingName}</td>
+                  </tr>
+                ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <DialogFooter className="flex justify-end pt-2">
+            <Button onClick={() => setIsSkippedDialogOpen(false)}>확인</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

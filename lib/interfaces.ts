@@ -116,6 +116,20 @@ export interface Consent {
   agreed: boolean
 }
 
+// 서약서 불러오기(POST /api/v1/surveys) 응답
+export interface SurveyImportResult {
+  savedCount: number
+  skippedRows: SkippedSurveyRow[]
+}
+
+// 시트의 건물명이 DB 건물과 일치하지 않아 저장하지 않은 행
+export interface SkippedSurveyRow {
+  rowNumber: number
+  studentId: string
+  name: string
+  buildingName: string
+}
+
 export interface FridgeApplicationResponse extends Member {
   fridgeApplications: FridgeApplication[]
 }

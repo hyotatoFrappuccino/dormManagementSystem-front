@@ -39,7 +39,7 @@ const ConsentRow = memo(({ consent, index, onDelete, isUpdated = false }: Consen
     <tr
       className={`border-b transition-colors hover:bg-muted/50 ${
         index % 2 === 0 ? "bg-white" : "bg-gray-50/30"
-      } ${isUpdated ? "update-animation" : ""}`}
+      } ${isUpdated ? "new-row-highlight" : ""}`}
     >
       <td className="p-3 align-middle text-center text-xs md:text-sm whitespace-nowrap">
         {formatDate(new Date(consent.dateTime))}
