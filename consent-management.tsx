@@ -515,7 +515,6 @@ const ConsentManagement = () => {
               아래 <span className="font-medium">{skippedRows.length}</span>개 행은 저장하지 않았습니다.
             </p>
             <Alert>
-              <AlertTriangle className="h-4 w-4"/>
               <AlertDescription>
                 <ul className="list-disc pl-4 space-y-1">
                   <li>시트에 적힌 건물명이 &apos;설정 &gt; 건물&apos;에 등록된 건물명과 정확히 일치하지 않아서 저장하지 않았습니다.</li>
@@ -528,7 +527,7 @@ const ConsentManagement = () => {
               <table className="w-full border-collapse text-sm">
                 <thead className="bg-gray-50 sticky top-0">
                 <tr>
-                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">시트 행</th>
+                  <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">행</th>
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">학번</th>
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">이름</th>
                   <th className="h-9 px-2 text-center font-medium text-muted-foreground whitespace-nowrap">시트에 적힌 건물명</th>
