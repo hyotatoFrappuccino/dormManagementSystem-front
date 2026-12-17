@@ -14,7 +14,7 @@ import {Alert, AlertDescription} from "@/components/ui/alert"
 import type {Building, Consent, SkippedSurveyRow, SurveyImportResult} from "@/lib/interfaces"
 import {get, del, post} from "@/lib/api-client"
 import ConsentRow from "@/components/consent-row"
-import {handleError, handleInfo, handleSuccess} from "@/lib/utils";
+import {handleError, handleInfo, handleSuccess, hideNotification} from "@/lib/utils";
 
 const ConsentManagement = () => {
   // 건물 목록 상태
@@ -213,6 +213,12 @@ const ConsentManagement = () => {
         // 구버전 백엔드("성공" 문자열)와 목 데이터 모드는 이 형식으로 응답하지 않으므로 필드를 하나씩 확인한다.
         const skipped = Array.isArray(importResult.skippedRows) ? importResult.skippedRows : []
         const savedCount = typeof importResult.savedCount === "number" ? importResult.savedCount : null
+
+        // 건너뛴 행이 있으면 성공 알림을 띄우지 않으므로 "불러오는 중" 안내를 직접 닫는다.
+        // 목록 재조회가 실패해서 뜨는 오류 알림은 닫지 않도록 재조회 전에 닫는다.
+        if (skipped.length > 0) {
+          hideNotification()
+        }
 
         // 건너뛴 행이 있어도 저장된 행은 반영되었으므로 목록은 다시 조회한다.
         const refreshedConsents = await fetchConsents()

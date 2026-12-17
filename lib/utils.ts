@@ -238,11 +238,19 @@ export function getRoleTitleByKey(roleKey: string, adminRoles: { key: string; ti
 }
 
 let globalShowNotification: ((message: NotificationMessage) => void) | null = null;
+let globalHideNotification: (() => void) | null = null;
 
 export const initializeNotification = (
-  showNotification: (message: NotificationMessage) => void
+  showNotification: (message: NotificationMessage) => void,
+  hideNotification: () => void
 ) => {
   globalShowNotification = showNotification;
+  globalHideNotification = hideNotification;
+};
+
+// info 알림은 자동으로 닫히지 않으므로, 다음 알림으로 덮어쓰지 않을 때는 직접 닫아야 한다.
+export const hideNotification = () => {
+  globalHideNotification?.();
 };
 
 export const showNotification = (message: NotificationMessage) => {

@@ -61,11 +61,11 @@ const getStatusBarColor = (status: string) => {
 }
 
 function NotificationInitializer() {
-  const {showNotification} = useNotification();
+  const {showNotification, hideNotification} = useNotification();
 
   useEffect(() => {
-    initializeNotification(showNotification);
-  }, [showNotification]);
+    initializeNotification(showNotification, hideNotification);
+  }, [showNotification, hideNotification]);
 
   return null;
 }
